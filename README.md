@@ -1,64 +1,48 @@
-# Bank Microservices
+# BankMicroservices
 
-[![Java Version](https://img.shields.io/badge/Java-21-blue.svg)](https://openjdk.java.net/)
-[![Spring Boot Version](https://img.shields.io/badge/Spring%20Boot-3.2.3-green.svg)](https://spring.io/projects/spring-boot)
+Fieldbank is the working name for the Nigerian NGN banking sandbox in this repository. The public website and customer portal share one origin. Customers can sign up, sign in, view an internal account number and balance, top up test funds, transfer to another Fieldbank account, simulate a withdrawal, and download a CSV statement.
 
-This repository contains a set of microservices for a bank application, implemented using Java Spring Boot.
+![Fieldbank landing page with sign-in, signup, and a preview of the NGN account](docs/fieldbank-website.jpg)
 
-## Components
+## Deployment modes
 
-### 1. Users Service
+| Mode | How it runs | Funding |
+| --- | --- | --- |
+| Local demo | Docker Compose at `http://localhost:8088` | Simulated NGN funds |
+| Hosted demo | The same frontend and API behind an HTTPS reverse proxy, with `BANK_SECURE_COOKIES=true` | Simulated funds or optional Paystack test checkout |
+| Real-money release | Requires the banking partner's approved one-company-settlement-account arrangement and the launch controls in the review | Real funds remain disabled in this build |
 
-The Users service manages user-related operations such as user registration, authentication, and profile management.
+## Run locally
 
-### 2. Wallet Service
+Install Docker with Compose and start Docker Desktop or the Docker daemon. From this folder, run:
 
-The Wallet service handles operations related to user wallets, including balance management and transaction history.
+```sh
+sh scripts/setup-local.sh
+docker compose up --build --wait
+```
 
-### 3. Transactions Service
+Open [Fieldbank](http://localhost:8088). Use two different test email addresses to try transfers. Copy the recipient's Fieldbank account number from their balance card. The included smoke test creates its own sandbox customers and checks the API:
 
-The Transactions service is responsible for executing financial transactions between user wallets.
+```sh
+node scripts/smoke-test.mjs
+```
 
-### 4. Gateway
+The setup script generates a database password in the gitignored `.env` file. Compose binds the site to loopback by default and keeps PostgreSQL on the Docker network. Use `BANK_PORT` in `.env` to change the host port. Use `docker compose down` to stop the stack and keep its data. The sandbox stores its data in the Compose `bank_data` volume.
 
-The Gateway service serves as an entry point to the microservices architecture, providing routing, filtering, and load balancing functionalities.
+## Paystack test checkout
 
-### 5. Eureka Server
+The default setup credits simulated funds locally. To enable Paystack test checkout:
 
-The Eureka server implements the service registry and discovery for the microservices. It allows services to locate and communicate with each other without hard-coded URLs.
+1. Configure an HTTPS staging origin and enter it in `BANK_PUBLIC_ORIGIN`. Route HTTPS traffic to the Compose port through your reverse proxy and set `BANK_SECURE_COOKIES=true`.
+2. Enter a Paystack **test** secret in `BANK_PAYSTACK_TEST_KEY` using your private environment configuration. The app rejects live keys. Set `BANK_SANDBOX_FUNDING=false` if you want Paystack test checkout to be the only funding method.
+3. For webhooks, set the Paystack test webhook URL to `https://<your-staging-host>/api/paystack/webhook`. Put the test-mode signing secret in `BANK_PAYSTACK_WEBHOOK_SECRET`. The app also supports Paystack's legacy signing header until a webhook signing secret is set.
+4. Recreate the application container to apply the configuration. Open **Top up**, complete a Paystack test checkout, and check the ledger credit. Configure the webhook to test delivery independently from the browser return.
 
-## Setup
+The service verifies the charge with Paystack before crediting the balance. It matches the provider reference, amount in kobo, NGN currency, test mode and successful status. The browser return and webhook can both request verification. The same payment credits the ledger once. [Paystack checkout](https://paystack.com/docs/payments/accept-payments/) · [Paystack webhooks](https://paystack.com/docs/payments/webhooks/)
 
-### Prerequisites
+## Repository layout
 
-- Java Development Kit (JDK) 21
-- Apache Maven
-- Git
-
-### Installation
-
-1. Clone the repository:
-
-    ```bash
-   git clone https://github.com/twincie/BankMicroservices.git
-    ```
-
-2. Navigate to the project directory:
-
-    ```bash
-    cd BankMicroservices
-    ```
-
-### Usage
-
-Once all services are up and running, you can access them via their respective endpoints:
-
-- Users Service: http://localhost:8081
-- Wallet Service: http://localhost:8082
-- Transactions Service: http://localhost:8083
-- Gateway: http://localhost:8084
-- Eureka Dashboard: http://localhost:8761
-
-## Contributing
-
-Contributions are welcome! Please fork the repository and create a pull request for any enhancements or bug fixes.
+- `bank-core/` contains the Java 21 application, portal, versioned PostgreSQL migrations, and Dockerfile.
+- `scripts/` contains the local setup command and end-to-end smoke test.
+- `bank-users/`, `bank-wallet/`, `bank-transaction/`, `gateway/`, `service-registry/`, and `configserver/` are the original prototype. The Compose stack uses the new application and a fresh database. Existing users, credentials, balances, and history have no automatic migration.
+- The [core banking review](docs/core-banking-review.md) covers the original modules, reference platforms, and work required for the Nigerian real-money release.
